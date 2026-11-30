@@ -40,9 +40,14 @@ def restore_schema(state):
 
 
 def current(now=None):
-    """The active override dict, or None if there is none or it expired."""
+    """The active override dict, or None if there is none or it expired.
+
+    Read-only, so it is safe without the run lock (status): an unreadable file
+    is left for the next enforce, under the lock, to quarantine and restore
+    from. Quarantining here could race a `set` and discard its fresh file.
+    """
     now = now or datetime.now()
-    ov = _stored(now)
+    ov = config.read_json(config.OVERRIDE, override_schema, quarantine=False)
     if ov and ov["until"] <= now.timestamp():
         return None
     return ov
@@ -112,9 +117,9 @@ def _stored(now):
     """The override file as written, or None.
 
     An unreadable file is discarded by read_json. Whatever it said, the screen
-    may still be holding that override, so we owe it the scheduled temperature
-    and let the next enforce apply it — even on a read-only path like status,
-    which would otherwise discard the file before enforce ever saw it.
+    may still be holding that override, so we owe it the scheduled temperature.
+    Only callers holding the run lock may use this: it moves files and writes
+    the restore marker.
     """
     existed = config.OVERRIDE.exists()
     ov = config.read_json(config.OVERRIDE, override_schema)

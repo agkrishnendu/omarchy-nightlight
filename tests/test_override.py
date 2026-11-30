@@ -147,14 +147,21 @@ class RestoringTheSchedule(helpers.SandboxTest):
         self.assertEqual(self.applied[-1], self.scheduled())
         self.assertFalse(self.owed())
 
-    def test_reading_a_junk_override_owes_the_schedule(self):
-        # status runs before enforce, so the discard must leave the debt behind
+    def test_status_reads_a_junk_override_without_touching_it(self):
+        # status holds no lock, so it must not quarantine or record a debt
         override.set_temperature("2700", "1h")
         config.OVERRIDE.write_text("not json at all")
         with helpers.quiet():
             self.assertIsNone(override.current())
-        self.assertTrue(self.owed())
-        override.enforce()
+        self.assertEqual(config.OVERRIDE.read_text(), "not json at all")
+        self.assertFalse(config.OVERRIDE.with_name(config.OVERRIDE.name + ".bad").exists())
+        self.assertFalse(self.owed())
+
+    def test_enforce_owes_and_restores_after_a_junk_override(self):
+        override.set_temperature("2700", "1h")
+        config.OVERRIDE.write_text("not json at all")
+        with helpers.quiet():
+            override.enforce()
         self.assertEqual(self.applied[-1], self.scheduled())
         self.assertFalse(self.owed())
 

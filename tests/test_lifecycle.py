@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import helpers
+from helpers import quiet
 from nightlight import cli, config, lifecycle, sun
 
 USER_CONF = "# my own config\nprofile {\n    time = 20:00\n    temperature = 4000\n}\n"
@@ -137,6 +138,16 @@ class RunLock(helpers.SandboxTest):
 
     def test_status_never_takes_the_lock(self):
         run_cli("status", "--json")
+        self.assertFalse(config.LOCK.exists())
+
+    def test_status_leaves_malformed_override_state_untouched(self):
+        lifecycle.enable(dict(config.DEFAULTS))
+        config.write_text(config.OVERRIDE, "not json at all")
+        with quiet():
+            run_cli("status", "--json")
+        self.assertEqual(config.OVERRIDE.read_text(), "not json at all")
+        self.assertFalse(config.OVERRIDE.with_name(config.OVERRIDE.name + ".bad").exists())
+        self.assertFalse(config.PENDING_RESTORE.exists())
         self.assertFalse(config.LOCK.exists())
 
 if __name__ == "__main__":
