@@ -25,14 +25,23 @@ NOT_ENABLED = "not enabled yet: run `nightlight-schedule enable` or use the bar 
 
 
 def sync(settings):
-    """Everything the widget's poll needs; returns a problem string or None."""
+    """Everything the widget's poll needs; returns a problem string or None.
+
+    The widget passes its saved extra steps through unvetted, so a bad value
+    must not stop the poll: it is reported and the schedule runs without
+    extra steps until the setting is fixed."""
     if not lifecycle.enabled():
         return None
     problem = None
     try:
+        profiles.parse_steps(settings["extra_steps"])
+    except ValueError as e:
+        problem = f"extraSteps ignored: {e}"
+        settings = {**settings, "extra_steps": ""}
+    try:
         profiles.update(settings)
     except Exception as e:
-        problem = str(e)
+        problem = problem or str(e)
     if hyprsunset.pid() is None:
         hyprsunset.start()
     override.enforce()
@@ -47,6 +56,7 @@ def hhmm(value):
 
 
 def steps(value):
+    """Strict parse for explicit CLI input; sync validates for itself."""
     try:
         return profiles.format_steps(profiles.parse_steps(value))
     except ValueError as e:
@@ -66,12 +76,15 @@ def parser():
     schedule_opts.add_argument("--off-time", dest="off_time", type=hhmm)
     schedule_opts.add_argument("--extra-steps", dest="extra_steps", type=steps,
                                help="fixed-time night steps, e.g. 00:00=1600,05:00=2700")
+    # sync takes the widget's setting as typed: validated in sync(), not here
+    sync_opts = argparse.ArgumentParser(add_help=False, parents=[schedule_opts], conflict_handler="resolve")
+    sync_opts.add_argument("--extra-steps", dest="extra_steps")
 
     sub.add_parser("enable", parents=[schedule_opts],
                    help="back up hyprsunset.conf and manage it from now on").add_argument("--json", action="store_true")
     up = sub.add_parser("update", parents=[schedule_opts], help="regenerate today's profiles")
     up.add_argument("--force", action="store_true")
-    sub.add_parser("sync", parents=[schedule_opts],
+    sub.add_parser("sync", parents=[sync_opts],
                    help="keep hyprsunset, profiles and override current").add_argument("--json", action="store_true")
     for name in ("status", "resume", "restart", "disable"):
         sub.add_parser(name).add_argument("--json", action="store_true")

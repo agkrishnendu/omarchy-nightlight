@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import helpers
+from helpers import quiet
 from nightlight import cli, config, lifecycle, sun
 
 USER_CONF = "# my own config\nprofile {\n    time = 20:00\n    temperature = 4000\n}\n"
@@ -82,6 +83,41 @@ class Enable(helpers.SandboxTest):
         report = json.loads(out)
         self.assertFalse(report["enabled"])
         self.assertEqual(report["problem"], "no location")
+
+
+class WidgetSync(helpers.SandboxTest):
+    """The widget passes extraSteps through as typed; a bad value must still
+    produce a normal report, and the rest of the sync must run."""
+
+    def setUp(self):
+        super().setUp()
+        lifecycle.enable(dict(config.DEFAULTS))
+
+    def check_bad_steps(self, value):
+        self.hyprsunset_pid = None
+        self.start.reset_mock()
+        code, out = run_cli("sync", "--json", "--extra-steps", value)
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertTrue(report["enabled"])
+        self.assertIn("extraSteps ignored", report["problem"])
+        conf = config.CONF.read_text()
+        self.assertTrue(all(k not in conf for k in ("1600", "1700", "99999")))
+        self.start.assert_called_once()
+
+    def test_out_of_range_step_is_reported_not_fatal(self):
+        self.check_bad_steps("00:00=99999")
+
+    def test_duplicate_minute_is_reported_not_fatal(self):
+        self.check_bad_steps("00:00=1600,0:00=1700")
+
+    def test_good_steps_still_apply_without_a_problem(self):
+        _, out = run_cli("sync", "--json", "--extra-steps", "00:00=1600")
+        self.assertIsNone(json.loads(out)["problem"])
+
+    def test_explicit_cli_input_stays_strict(self):
+        with quiet(), self.assertRaises(SystemExit):
+            run_cli("update", "--extra-steps", "00:00=99999")
 
 
 class Disable(helpers.SandboxTest):
