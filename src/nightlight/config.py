@@ -41,6 +41,9 @@ OVERRIDE = STATE / "override.json"
 SCHEDULE_STATE = STATE / "schedule.json"
 # The scheduled temperature we still owe the screen after dropping an override
 PENDING_RESTORE = STATE / "restore-pending.json"
+# Serializes runs (see cli.exclusive). Runtime dir, so `status` in a fresh
+# HOME still touches nothing there.
+LOCK = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / f"nightlight-schedule-{os.getuid()}.lock"
 
 
 def check(ok, message):
@@ -92,13 +95,15 @@ def check_version(data):
     check(version == SCHEMA_VERSION, f"unsupported schema version {version!r}")
 
 
-def read_json(path, schema=None):
+def read_json(path, schema=None, quarantine=True):
     """Parsed `path`, or None when it is missing or unusable.
 
     `schema` validates the shape and returns the data (see `check`). A file
     that isn't valid JSON, or that the schema rejects, is moved aside as
     `<name>.bad`: treating it as absent lets the caller rebuild the state, and
-    keeping a copy leaves something to diagnose.
+    keeping a copy leaves something to diagnose. With `quarantine=False` the
+    file is only read: a bad one yields None and stays where it is, for
+    callers that don't hold the run lock.
     """
     try:
         text = path.read_text()
@@ -107,13 +112,13 @@ def read_json(path, schema=None):
     try:
         data = json.loads(text)
     except ValueError as e:
-        return _discard(path, f"invalid JSON: {e}")
+        return _discard(path, f"invalid JSON: {e}") if quarantine else None
     if schema is None:
         return data
     try:
         return schema(data)
     except (ValueError, TypeError, KeyError, IndexError) as e:
-        return _discard(path, e)
+        return _discard(path, e) if quarantine else None
 
 
 def _discard(path, reason):
