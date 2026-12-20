@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.agkrishnendu.nightlight",
   "name": "Sunset Night Light",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "krisag",
   "license": "MIT",
   "description": "Night light that follows your local sunset, with a bar popup to see and override it",
