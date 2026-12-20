@@ -115,6 +115,17 @@ class WidgetSync(helpers.SandboxTest):
         _, out = run_cli("sync", "--json", "--extra-steps", "00:00=1600")
         self.assertIsNone(json.loads(out)["problem"])
 
+    def test_enable_and_update_accept_the_widget_shaped_option(self):
+        for cmd in ("enable", "update"):
+            for value in ("", "00:00=1600, 05:00=2700"):
+                code, _ = run_cli(cmd, "--extra-steps", value, "--json" if cmd == "enable" else "--force")
+                self.assertEqual(code, 0)
+
+    def test_enable_rejects_invalid_steps(self):
+        for cmd in ("enable", "update"):
+            with quiet(), self.assertRaises(SystemExit):
+                run_cli(cmd, "--extra-steps", "00:00=99999")
+
     def test_explicit_cli_input_stays_strict(self):
         with quiet(), self.assertRaises(SystemExit):
             run_cli("update", "--extra-steps", "00:00=99999")

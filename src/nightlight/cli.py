@@ -74,18 +74,20 @@ def parser():
     schedule_opts.add_argument("--late-after", dest="late_after", type=int,
                                help="minutes after sunset to switch to the late temperature; 0 disables")
     schedule_opts.add_argument("--off-time", dest="off_time", type=hhmm)
-    schedule_opts.add_argument("--extra-steps", dest="extra_steps", type=steps,
-                               help="fixed-time night steps, e.g. 00:00=1600,05:00=2700")
-    # sync takes the widget's setting as typed: validated in sync(), not here
-    sync_opts = argparse.ArgumentParser(add_help=False, parents=[schedule_opts], conflict_handler="resolve")
-    sync_opts.add_argument("--extra-steps", dest="extra_steps")
+    steps_help = "fixed-time night steps, e.g. 00:00=1600,05:00=2700"
 
-    sub.add_parser("enable", parents=[schedule_opts],
-                   help="back up hyprsunset.conf and manage it from now on").add_argument("--json", action="store_true")
+    en = sub.add_parser("enable", parents=[schedule_opts],
+                        help="back up hyprsunset.conf and manage it from now on")
+    en.add_argument("--json", action="store_true")
+    en.add_argument("--extra-steps", dest="extra_steps", type=steps, help=steps_help)
     up = sub.add_parser("update", parents=[schedule_opts], help="regenerate today's profiles")
     up.add_argument("--force", action="store_true")
-    sub.add_parser("sync", parents=[sync_opts],
-                   help="keep hyprsunset, profiles and override current").add_argument("--json", action="store_true")
+    up.add_argument("--extra-steps", dest="extra_steps", type=steps, help=steps_help)
+    sy = sub.add_parser("sync", parents=[schedule_opts],
+                        help="keep hyprsunset, profiles and override current")
+    sy.add_argument("--json", action="store_true")
+    # sync takes the widget's setting as typed: validated in sync(), not here
+    sy.add_argument("--extra-steps", dest="extra_steps", help=steps_help)
     for name in ("status", "resume", "restart", "disable"):
         sub.add_parser(name).add_argument("--json", action="store_true")
     sp = sub.add_parser("set", help="override the temperature")
