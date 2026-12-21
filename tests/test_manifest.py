@@ -23,6 +23,8 @@ SETTINGS = {
     "offTime": "off_time",
     "extraSteps": "extra_steps",
 }
+# Settings only the QML front end reads; they never reach the CLI
+UI_ONLY = {"alwaysShow"}
 
 
 class Manifest(unittest.TestCase):
@@ -33,7 +35,7 @@ class Manifest(unittest.TestCase):
 
     def test_every_setting_is_declared_and_defaulted_consistently(self):
         self.assertEqual(set(WIDGET["defaults"]), set(SCHEMA))
-        self.assertEqual(set(SCHEMA), set(SETTINGS))
+        self.assertEqual(set(SCHEMA), set(SETTINGS) | UI_ONLY)
         for key, entry in SCHEMA.items():
             with self.subTest(key=key):
                 self.assertEqual(WIDGET["defaults"][key], entry["defaultValue"])
