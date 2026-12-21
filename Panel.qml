@@ -48,9 +48,11 @@ Panel {
   // The disable button asks for a second click before restoring the config.
   property bool confirmingDisable: false
   readonly property var effective: status ? status.effective : null
-  // Shown until set up, then in the evening, while overridden, or when opened
-  // by IPC during the day.
-  readonly property bool shown: opened || (status !== null && (!enabled || status.night === true || override !== null))
+  // With alwaysShow (the default) the control stays available all day.
+  // Otherwise: shown until set up, then in the evening, while overridden, or
+  // when opened by IPC during the day.
+  readonly property bool shown: setting("alwaysShow", true) !== false
+    || opened || (status !== null && (!enabled || status.night === true || override !== null))
 
   function kelvin(k) { return k === null || k === undefined ? "Off" : k + "K" }
 

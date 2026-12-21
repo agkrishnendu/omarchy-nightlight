@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.agkrishnendu.nightlight",
   "name": "Sunset Night Light",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "krisag",
   "license": "MIT",
   "description": "Night light that follows your local sunset, with a bar popup to see and override it",
@@ -23,7 +23,8 @@
       "lateTemperature": 2700,
       "lateAfterMinutes": 180,
       "offTime": "07:00",
-      "extraSteps": ""
+      "extraSteps": "",
+      "alwaysShow": true
     },
     "schema": [
       {
@@ -68,6 +69,13 @@
         "label": "Extra steps (HH:MM=K, ...)",
         "description": "Fixed clock times during the night, e.g. 00:00=1600, 05:00=2700. A step only applies on nights it falls between sunset and the off time.",
         "defaultValue": ""
+      },
+      {
+        "key": "alwaysShow",
+        "type": "boolean",
+        "label": "Always show the popup control",
+        "description": "Keep the night light control available all day. Turn off to show it only after sunset, while overridden, or until set up.",
+        "defaultValue": true
       }
     ]
   }

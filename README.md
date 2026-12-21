@@ -96,6 +96,7 @@ Edit these in the Omarchy settings panel, or on the plugin's entry in
 | `lateAfterMinutes` | `180` | Minutes after sunset to switch to the late temperature; `0` disables it |
 | `offTime` | `"07:00"` | When the filter turns off in the morning |
 | `extraSteps` | `""` | Extra steps at fixed clock times, as `HH:MM=K` separated by commas |
+| `alwaysShow` | `true` | Keep the popup control available all day; `false` shows it only after sunset, while overridden, or until set up |
 
 `extraSteps` adds steps the sunset can't express, such as a very warm screen
 at bedtime and a gentler one before you get up:
