@@ -177,7 +177,7 @@ class RunLock(helpers.SandboxTest):
 
     def test_mutating_commands_hold_the_lock(self):
         seen = []
-        with mock.patch.object(cli, "sync", side_effect=lambda s: seen.append(self.lock_is_free())):
+        with mock.patch.object(cli, "sync", side_effect=lambda s: (seen.append(self.lock_is_free()), None, False)):
             run_cli("sync", "--json")
         self.assertEqual(seen, [False])
         self.assertTrue(self.lock_is_free())
@@ -247,6 +247,25 @@ class Failures(helpers.SandboxTest):
                 self.assertIn(f"{value}: expected", problem)
                 location.assert_not_called()
         self.assertEqual(config.CONF.read_text(), before)
+
+    def test_a_failed_schedule_update_is_flagged_until_corrected(self):
+        def flag(*argv):
+            code, out = run_cli(*argv, "--json")
+            report = json.loads(out)
+            self.assertEqual((code, report["ok"]), (0, True))
+            return report["scheduleFailed"], report["problem"]
+
+        failed, problem = flag("sync", "--late-after", "601")
+        self.assertTrue(failed)
+        self.assertIn("couldn't update the schedule", problem)
+        # An override doesn't try an update, so it must not clear the warning
+        self.assertEqual(flag("set", "2700"), (None, None))
+        self.assertEqual(flag("sync", "--late-after", "600"), (False, None))
+
+    def test_ignored_extra_steps_do_not_hide_a_failed_update(self):
+        _, problem = self.report("sync", "--extra-steps", "bad", "--late-after", "601")
+        self.assertIn("extraSteps ignored", problem)
+        self.assertIn("couldn't update the schedule", problem)
 
     def test_an_action_reports_an_unexpected_error(self):
         with mock.patch.object(override, "resume", side_effect=OSError("disk full")):
