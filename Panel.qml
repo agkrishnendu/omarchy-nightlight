@@ -16,10 +16,15 @@ Panel {
 
   // Run through python3 so the plugin works even if git drops the exec bit.
   readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("src/nightlight-schedule.py")).replace(/^file:\/\//, ""))
+  // A hand-edited non-number would make the CLI reject every command
+  function intSetting(key, fallback) {
+    var n = Math.round(Number(setting(key, fallback)))
+    return String(isFinite(n) ? n : fallback)
+  }
   readonly property var scheduleArgs: [
-    "--evening-temp", String(setting("eveningTemperature", 3400)),
-    "--late-temp", String(setting("lateTemperature", 2700)),
-    "--late-after", String(setting("lateAfterMinutes", 180)),
+    "--evening-temp", intSetting("eveningTemperature", 3400),
+    "--late-temp", intSetting("lateTemperature", 2700),
+    "--late-after", intSetting("lateAfterMinutes", 180),
     "--off-time", /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(setting("offTime", ""))) ? String(setting("offTime", "")) : "07:00",
     // Malformed steps are dropped here rather than failing every sync
     "--extra-steps", /^\s*(([01]?\d|2[0-3]):[0-5]\d\s*=\s*\d{4,5}\s*(,\s*|$))*$/.test(String(setting("extraSteps", ""))) ? String(setting("extraSteps", "")) : ""
@@ -29,6 +34,10 @@ Panel {
   readonly property string alertIcon: String.fromCodePoint(0xF0026)
 
   property var status: null
+  // Set when the last command produced no status at all (crash, bad arguments,
+  // python3 missing); the status on screen is then out of date.
+  property string commandError: ""
+  readonly property string problem: commandError || (status && status.problem) || ""
   // A refresh asked for while a command runs (e.g. settings arriving during
   // the first sync) runs as soon as it finishes instead of being dropped.
   property bool syncPending: false
@@ -44,7 +53,7 @@ Panel {
   // Nothing is written until the user enables the plugin from the popup;
   // before that the status reports enabled: false and the popup offers setup.
   readonly property bool enabled: status ? status.enabled !== false : true
-  readonly property bool healthy: status ? status.ok === true : true
+  readonly property bool healthy: commandError === "" && (status ? status.ok === true : true)
   // The disable button asks for a second click before restoring the config.
   property bool confirmingDisable: false
   readonly property var effective: status ? status.effective : null
@@ -52,11 +61,12 @@ Panel {
   // Otherwise: shown until set up, then in the evening, while overridden, or
   // when opened by IPC during the day.
   readonly property bool shown: setting("alwaysShow", true) !== false
-    || opened || (status !== null && (!enabled || status.night === true || override !== null))
+    || opened || commandError !== "" || (status !== null && (!enabled || status.night === true || override !== null))
 
   function kelvin(k) { return k === null || k === undefined ? "Off" : k + "K" }
 
   function heroStatusText() {
+    if (commandError) return "Update failed"
     if (!status) return "Loading"
     if (!enabled) return "Not set up"
     if (status.problem && status.profiles.length === 0) return "No schedule"
@@ -68,6 +78,7 @@ Panel {
   }
 
   function tooltip() {
+    if (commandError) return "Night light: update failed"
     if (!status) return ""
     if (!enabled) return "Night light: click to set up the sunset schedule"
     if (!healthy) return "Night light: hyprsunset not responding"
@@ -124,12 +135,17 @@ Panel {
     else run(["set", "off", "--until", "next"])
   }
 
-  function applyStatus(text) {
+  function finishCommand(out, err, code) {
     try {
-      root.status = JSON.parse(text)
+      var parsed = JSON.parse(out)
     } catch (e) {
+      // The last line of a traceback or usage message says what went wrong
+      var lines = err.trim().split("\n")
+      root.commandError = lines[lines.length - 1] || "nightlight-schedule exited with code " + code
       return
     }
+    root.commandError = ""
+    root.status = parsed
     if (root.override) root.hold = root.override.hold
     scheduleBoundary()
   }
@@ -165,18 +181,30 @@ Panel {
   implicitWidth: shown ? button.implicitWidth : 0
   implicitHeight: shown ? button.implicitHeight : 0
 
-  Process {
-    id: syncProc
-    command: ["python3", root.script, "sync", "--json"].concat(root.scheduleArgs)
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.applyStatus(text) }
-    onExited: root.runPending()
+  // A command that can't be started never emits `exited`, only drops `running`
+  component ScheduleProcess: Process {
+    id: proc
+    property bool launched: false
+    stdout: StdioCollector { id: out; waitForEnd: true }
+    stderr: StdioCollector { id: err; waitForEnd: true }
+    onStarted: launched = true
+    onExited: function(exitCode) {
+      root.finishCommand(out.text, err.text, exitCode)
+      root.runPending()
+    }
+    onRunningChanged: {
+      if (running) return
+      if (!launched) root.commandError = "couldn't run python3"
+      launched = false
+    }
   }
 
-  Process {
-    id: actionProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.applyStatus(text) }
-    onExited: root.runPending()
+  ScheduleProcess {
+    id: syncProc
+    command: ["python3", root.script, "sync", "--json"].concat(root.scheduleArgs)
   }
+
+  ScheduleProcess { id: actionProc }
 
   // The bar injects `settings` after the widget completes, so the first sync
   // waits a moment rather than regenerating the schedule with defaults.
@@ -285,15 +313,15 @@ Panel {
         }
 
         InfoLabel {
-          visible: root.status !== null && !!root.status.problem
+          visible: root.problem !== ""
           width: parent.width
           wrapMode: Text.WordWrap
-          text: root.status && root.status.problem ? "Couldn't update the schedule: " + root.status.problem : ""
+          text: "Problem: " + root.problem
         }
 
         // ---------- hyprsunset unreachable ----------
         Row {
-          visible: root.status !== null && root.enabled && !root.healthy
+          visible: root.status !== null && root.enabled && root.status.ok !== true
           width: parent.width
           spacing: Style.space(10)
 

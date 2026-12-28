@@ -7,7 +7,7 @@ from unittest import mock
 
 import helpers
 from helpers import quiet
-from nightlight import cli, config, lifecycle, sun
+from nightlight import cli, config, lifecycle, override, sun
 
 USER_CONF = "# my own config\nprofile {\n    time = 20:00\n    temperature = 4000\n}\n"
 
@@ -195,6 +195,35 @@ class RunLock(helpers.SandboxTest):
         self.assertFalse(config.OVERRIDE.with_name(config.OVERRIDE.name + ".bad").exists())
         self.assertFalse(config.PENDING_RESTORE.exists())
         self.assertFalse(config.LOCK.exists())
+
+class Failures(helpers.SandboxTest):
+    """Every --json command ends in a report, whatever went wrong."""
+
+    def setUp(self):
+        super().setUp()
+        lifecycle.enable(dict(config.DEFAULTS))
+
+    def report(self, *argv):
+        code, out = run_cli(*argv, "--json")
+        return code, json.loads(out)["problem"]
+
+    def test_sync_reports_a_hyprsunset_that_never_starts(self):
+        self.hyprsunset_pid = None
+        self.start.return_value = False
+        self.assertEqual(self.report("sync"), (0, cli.NOT_READY))
+
+    def test_restart_fails_when_hyprsunset_never_gets_ready(self):
+        self.restart.return_value = False
+        self.assertEqual(self.report("restart"), (1, cli.NOT_READY))
+
+    def test_sync_reports_an_unexpected_error(self):
+        with mock.patch.object(override, "enforce", side_effect=OSError("disk full")):
+            self.assertEqual(self.report("sync"), (0, "disk full"))
+
+    def test_an_action_reports_an_unexpected_error(self):
+        with mock.patch.object(override, "resume", side_effect=OSError("disk full")):
+            self.assertEqual(self.report("resume"), (1, "disk full"))
+
 
 if __name__ == "__main__":
     unittest.main()

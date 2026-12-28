@@ -23,6 +23,7 @@ import fcntl
 
 from . import config, hyprsunset, lifecycle, override, profiles, status
 
+NOT_READY = "hyprsunset did not become ready"
 NOT_ENABLED = "not enabled yet: run `nightlight-schedule enable` or use the bar popup"
 
 
@@ -43,10 +44,14 @@ def sync(settings):
     try:
         profiles.update(settings)
     except Exception as e:
+        problem = problem or f"couldn't update the schedule: {e}"
+    # A failure from here on must still end in a report the widget can show
+    try:
+        if hyprsunset.pid() is None and not hyprsunset.start():
+            problem = problem or NOT_READY
+        override.enforce()
+    except Exception as e:
         problem = problem or str(e)
-    if hyprsunset.pid() is None:
-        hyprsunset.start()
-    override.enforce()
     return problem
 
 
@@ -147,26 +152,27 @@ def run(p, args):
         return 0
 
     ok, problem = True, None
-    if args.cmd == "set":
-        if args.value != "off" and not args.value.isdigit():
-            p.error("value must be kelvin or 'off'")
-        try:
-            ok = override.set_temperature(args.value, args.until)
-        except ValueError as e:
-            p.error(str(e))
-    elif args.cmd == "resume":
-        ok = override.resume()
-    elif args.cmd == "restart":
-        hyprsunset.restart()
-        override.enforce()
-    elif args.cmd == "enable":
-        try:
+    try:
+        if args.cmd == "set":
+            if args.value != "off" and not args.value.isdigit():
+                p.error("value must be kelvin or 'off'")
+            try:
+                ok = override.set_temperature(args.value, args.until)
+            except ValueError as e:
+                p.error(str(e))
+        elif args.cmd == "resume":
+            ok = override.resume()
+        elif args.cmd == "restart":
+            ok = hyprsunset.restart()
+            if not ok:
+                problem = NOT_READY
+            override.enforce()
+        elif args.cmd == "enable":
             lifecycle.enable(profiles.resolve_settings(args))
-        except Exception as e:
-            problem = str(e)
-    elif args.cmd == "sync":
-        problem = sync(profiles.resolve_settings(args))
+        elif args.cmd == "sync":
+            problem = sync(profiles.resolve_settings(args))
+    except Exception as e:
+        ok, problem = args.cmd in ("enable", "sync"), str(e)
 
     status.print_report(args.json, problem)
     return 0 if ok else 1
-
