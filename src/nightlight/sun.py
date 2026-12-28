@@ -24,10 +24,11 @@ def coords_schema(cached):
 
 def location():
     """(lat, lon) from the Omarchy weather widget's setting, else IP
-    detection via wttr.in, else the last cached coordinates."""
+    detection via wttr.in, else the last cached coordinates. Coordinates off
+    the globe are passed over like a missing source."""
     try:
         d = json.loads(config.WEATHER_LOC.read_text())
-        return float(d["latitude"]), float(d["longitude"])
+        return tuple(coords_schema([float(d["latitude"]), float(d["longitude"])]))
     except Exception:
         pass
     try:
@@ -36,7 +37,7 @@ def location():
             if len(body) > WTTR_MAX_BYTES:
                 raise ValueError(f"wttr.in response exceeded {WTTR_MAX_BYTES} bytes")
             area = json.loads(body)["nearest_area"][0]
-        coords = float(area["latitude"]), float(area["longitude"])
+        coords = tuple(coords_schema([float(area["latitude"]), float(area["longitude"])]))
         config.write_json(config.CACHE, coords)
         return coords
     except Exception:

@@ -61,6 +61,12 @@ class Location(unittest.TestCase):
         with self.urlopen(b"should never be read"):
             self.assertEqual(sun.location(), (1.0, 2.0))
 
+    def test_weather_coordinates_off_the_globe_are_passed_over(self):
+        for lat in (999, "NaN"):
+            config.WEATHER_LOC.write_text(json.dumps({"latitude": lat, "longitude": 2.0}))
+            with self.subTest(lat=lat), self.urlopen(wttr_body()):
+                self.assertEqual(sun.location(), (12.983, 77.583))
+
     def test_parses_and_caches_a_response_within_the_cap(self):
         with self.urlopen(wttr_body()):
             self.assertEqual(sun.location(), (12.983, 77.583))

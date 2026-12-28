@@ -5,12 +5,17 @@ import shutil
 import subprocess
 import time
 
+# How long one IPC call may take, and how long a (re)started hyprsunset gets to
+# answer. The run lock is held meanwhile, so clicks and other syncs wait on this
+IPC_TIMEOUT = 3
+START_TIMEOUT = 5
 
-def hyprctl(*args):
+
+def hyprctl(*args, timeout=IPC_TIMEOUT):
     """Output of `hyprctl hyprsunset ARGS`, or None if IPC is unreachable."""
     try:
         r = subprocess.run(["hyprctl", "hyprsunset", *args],
-                           capture_output=True, text=True, timeout=3)
+                           capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = r.stdout.strip()
@@ -19,13 +24,13 @@ def hyprctl(*args):
     return out
 
 
-def current_temp():
+def current_temp(timeout=IPC_TIMEOUT):
     """Temperature hyprsunset reports, or None if its IPC is unreachable.
 
     After `identity` it keeps reporting the previous temperature, so this
     can't tell whether the filter is off — the schedule/override decide that.
     """
-    m = re.search(r"\d+", hyprctl("temperature") or "")
+    m = re.search(r"\d+", hyprctl("temperature", timeout=timeout) or "")
     return int(m.group()) if m else None
 
 
@@ -43,19 +48,27 @@ def apply(temp):
 
 
 def start():
+    """Start hyprsunset and wait until it answers IPC. Returns False if it
+    couldn't be launched or isn't ready within START_TIMEOUT."""
+    deadline = time.monotonic() + START_TIMEOUT
     # Start it in its own systemd scope so it outlives whoever launched us
-    if shutil.which("uwsm-app"):
-        subprocess.run(["uwsm-app", "-t", "service", "--", "hyprsunset"], check=False)
-    else:
-        subprocess.Popen(["hyprsunset"], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(50):
-        if current_temp() is not None:
-            break
+    try:
+        if shutil.which("uwsm-app"):
+            subprocess.run(["uwsm-app", "-t", "service", "--", "hyprsunset"],
+                           check=False, timeout=START_TIMEOUT)
+        else:
+            subprocess.Popen(["hyprsunset"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    while (left := deadline - time.monotonic()) > 0:
+        if current_temp(timeout=min(IPC_TIMEOUT, left)) is not None:
+            # A fresh hyprsunset applies its profile at the end of boot,
+            # clobbering anything set before then
+            time.sleep(1)
+            return True
         time.sleep(0.1)
-    # A fresh hyprsunset applies its profile at the end of boot, clobbering
-    # anything set before then
-    time.sleep(1)
+    return False
 
 
 def stop():
@@ -69,4 +82,4 @@ def stop():
 
 def restart():
     stop()
-    start()
+    return start()

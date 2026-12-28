@@ -23,31 +23,43 @@ import fcntl
 
 from . import config, hyprsunset, lifecycle, override, profiles, status
 
+NOT_READY = "hyprsunset did not become ready"
+NOT_APPLIED = "hyprsunset didn't accept the temperature; it will be retried"
 NOT_ENABLED = "not enabled yet: run `nightlight-schedule enable` or use the bar popup"
 
 
 def sync(settings):
-    """Everything the widget's poll needs; returns a problem string or None.
+    """Everything the widget's poll needs. Returns (ok, problem, schedule_failed):
+    ok is False when hyprsunset refused a temperature, and schedule_failed is
+    True when the old schedule had to stay in place.
 
     The widget passes its saved extra steps through unvetted, so a bad value
     must not stop the poll: it is reported and the schedule runs without
     extra steps until the setting is fixed."""
     if not lifecycle.enabled():
-        return None
-    problem = None
+        return True, None, False
+    ok, problems, schedule_failed = True, [], False
     try:
         profiles.parse_steps(settings["extra_steps"])
     except ValueError as e:
-        problem = f"extraSteps ignored: {e}"
+        problems.append(f"extraSteps ignored: {e}")
         settings = {**settings, "extra_steps": ""}
     try:
         profiles.update(settings)
     except Exception as e:
-        problem = problem or str(e)
-    if hyprsunset.pid() is None:
-        hyprsunset.start()
-    override.enforce()
-    return problem
+        schedule_failed = True
+        problems.append(f"couldn't update the schedule: {e}")
+    # A failure from here on must still end in a report the widget can show
+    try:
+        ready = hyprsunset.pid() is not None or hyprsunset.start()
+        if not ready:
+            problems.append(NOT_READY)
+        if not override.enforce() and ready:
+            ok = False
+            problems.append(NOT_APPLIED)
+    except Exception as e:
+        problems.append(str(e))
+    return ok, "; ".join(problems) or None, schedule_failed
 
 
 @contextlib.contextmanager
@@ -147,26 +159,32 @@ def run(p, args):
         return 0
 
     ok, problem = True, None
-    if args.cmd == "set":
-        if args.value != "off" and not args.value.isdigit():
-            p.error("value must be kelvin or 'off'")
-        try:
-            ok = override.set_temperature(args.value, args.until)
-        except ValueError as e:
-            p.error(str(e))
-    elif args.cmd == "resume":
-        ok = override.resume()
-    elif args.cmd == "restart":
-        hyprsunset.restart()
-        override.enforce()
-    elif args.cmd == "enable":
-        try:
+    schedule_failed = None  # only sync and enable find out
+    try:
+        if args.cmd == "set":
+            if args.value != "off" and not args.value.isdigit():
+                p.error("value must be kelvin or 'off'")
+            try:
+                ok = override.set_temperature(args.value, args.until)
+            except ValueError as e:
+                p.error(str(e))
+        elif args.cmd == "resume":
+            ok = override.resume()
+        elif args.cmd == "restart":
+            ok = hyprsunset.restart()
+            if not ok:
+                problem = NOT_READY
+            ok = override.enforce() and ok
+        elif args.cmd == "enable":
             lifecycle.enable(profiles.resolve_settings(args))
-        except Exception as e:
-            problem = str(e)
-    elif args.cmd == "sync":
-        problem = sync(profiles.resolve_settings(args))
+            schedule_failed = False
+        elif args.cmd == "sync":
+            ok, problem, schedule_failed = sync(profiles.resolve_settings(args))
+    except Exception as e:
+        ok, problem = args.cmd in ("enable", "sync"), str(e)
+    # Nonzero with a report means the screen isn't where it was asked to be
+    if not ok:
+        problem = problem or NOT_APPLIED
 
-    status.print_report(args.json, problem)
+    status.print_report(args.json, problem, schedule_failed)
     return 0 if ok else 1
-

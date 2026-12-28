@@ -7,7 +7,7 @@ from unittest import mock
 
 import helpers
 from helpers import quiet
-from nightlight import cli, config, lifecycle, sun
+from nightlight import cli, config, lifecycle, override, sun
 
 USER_CONF = "# my own config\nprofile {\n    time = 20:00\n    temperature = 4000\n}\n"
 
@@ -177,7 +177,7 @@ class RunLock(helpers.SandboxTest):
 
     def test_mutating_commands_hold_the_lock(self):
         seen = []
-        with mock.patch.object(cli, "sync", side_effect=lambda s: seen.append(self.lock_is_free())):
+        with mock.patch.object(cli, "sync", side_effect=lambda s: (seen.append(self.lock_is_free()), None, False)):
             run_cli("sync", "--json")
         self.assertEqual(seen, [False])
         self.assertTrue(self.lock_is_free())
@@ -195,6 +195,82 @@ class RunLock(helpers.SandboxTest):
         self.assertFalse(config.OVERRIDE.with_name(config.OVERRIDE.name + ".bad").exists())
         self.assertFalse(config.PENDING_RESTORE.exists())
         self.assertFalse(config.LOCK.exists())
+
+class Failures(helpers.SandboxTest):
+    """Every --json command ends in a report, whatever went wrong."""
+
+    def setUp(self):
+        super().setUp()
+        lifecycle.enable(dict(config.DEFAULTS))
+
+    def report(self, *argv):
+        code, out = run_cli(*argv, "--json")
+        return code, json.loads(out)["problem"]
+
+    def test_sync_reports_a_hyprsunset_that_never_starts(self):
+        self.hyprsunset_pid = None
+        self.start.return_value = False
+        self.assertEqual(self.report("sync"), (0, cli.NOT_READY))
+
+    def test_restart_fails_when_hyprsunset_never_gets_ready(self):
+        self.restart.return_value = False
+        self.assertEqual(self.report("restart"), (1, cli.NOT_READY))
+
+    def test_sync_reports_an_unexpected_error(self):
+        with mock.patch.object(override, "enforce", side_effect=OSError("disk full")):
+            self.assertEqual(self.report("sync"), (0, "disk full"))
+
+    def test_a_refused_write_is_a_failure_even_when_reads_work(self):
+        self.hyprsunset_temp = 4000
+        self.apply_fails = True
+        for argv in (("set", "2700"), ("sync",), ("resume",), ("sync",)):
+            with self.subTest(argv=argv):
+                code, out = run_cli(*argv, "--json")
+                report = json.loads(out)
+                self.assertEqual((code, report["ok"], report["problem"]),
+                                 (1, True, cli.NOT_APPLIED))
+        self.apply_fails = False
+        self.assertEqual(self.report("sync"), (0, None))
+
+    def test_a_refused_override_recovers_on_the_next_sync(self):
+        self.apply_fails = True
+        run_cli("set", "2700", "--json")
+        self.apply_fails = False
+        self.assertEqual(self.report("sync"), (0, None))
+        self.assertEqual(self.applied[-1], 2700)
+
+    def test_out_of_range_settings_are_refused_before_any_lookup(self):
+        before = config.CONF.read_text()
+        for option, value in (("--evening-temp", "1500"), ("--late-after", "601")):
+            with self.subTest(option=option), mock.patch.object(sun, "location") as location:
+                _, problem = self.report("sync", option, value)
+                self.assertIn(f"{value}: expected", problem)
+                location.assert_not_called()
+        self.assertEqual(config.CONF.read_text(), before)
+
+    def test_a_failed_schedule_update_is_flagged_until_corrected(self):
+        def flag(*argv):
+            code, out = run_cli(*argv, "--json")
+            report = json.loads(out)
+            self.assertEqual((code, report["ok"]), (0, True))
+            return report["scheduleFailed"], report["problem"]
+
+        failed, problem = flag("sync", "--late-after", "601")
+        self.assertTrue(failed)
+        self.assertIn("couldn't update the schedule", problem)
+        # An override doesn't try an update, so it must not clear the warning
+        self.assertEqual(flag("set", "2700"), (None, None))
+        self.assertEqual(flag("sync", "--late-after", "600"), (False, None))
+
+    def test_ignored_extra_steps_do_not_hide_a_failed_update(self):
+        _, problem = self.report("sync", "--extra-steps", "bad", "--late-after", "601")
+        self.assertIn("extraSteps ignored", problem)
+        self.assertIn("couldn't update the schedule", problem)
+
+    def test_an_action_reports_an_unexpected_error(self):
+        with mock.patch.object(override, "resume", side_effect=OSError("disk full")):
+            self.assertEqual(self.report("resume"), (1, "disk full"))
+
 
 if __name__ == "__main__":
     unittest.main()

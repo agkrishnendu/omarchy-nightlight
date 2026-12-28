@@ -6,7 +6,7 @@ from datetime import datetime
 from . import hyprsunset, lifecycle, override, profiles, schedule
 
 
-def report(problem=None):
+def report(problem=None, schedule_failed=None):
     now = datetime.now()
     enabled = lifecycle.enabled()
     # Until enabled, hyprsunset.conf is the user's own: don't present it as
@@ -21,6 +21,9 @@ def report(problem=None):
         "ok": temp is not None,
         "running": hyprsunset.pid() is not None,
         "problem": problem,
+        # Whether the last update left an old schedule in place; None when the
+        # command didn't try one, so the widget keeps what it knew
+        "scheduleFailed": schedule_failed,
         "temperature": temp,
         "effective": ov["temperature"] if ov else scheduled,
         "night": scheduled is not None,
@@ -62,6 +65,6 @@ def describe(s):
     return "\n".join(lines)
 
 
-def print_report(as_json, problem=None):
-    s = report(problem)
+def print_report(as_json, problem=None, schedule_failed=None):
+    s = report(problem, schedule_failed)
     print(json.dumps(s) if as_json else describe(s))

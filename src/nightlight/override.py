@@ -87,19 +87,19 @@ def resume():
 
 def enforce():
     """Expire a finished override, re-apply a live one hyprsunset undid, or
-    retry a restore that didn't land."""
+    retry a restore that didn't land. Returns False if hyprsunset refused a
+    temperature it was due."""
     now = datetime.now()
     occ = schedule.occurrences(profiles.load_profiles(), now)
     ov = _stored(now)
     if ov is None:
         if config.read_json(config.PENDING_RESTORE, restore_schema) is not None:
-            _restore_schedule(occ, now)
-        return
+            return _restore_schedule(occ, now)
+        return True
     if ov["until"] <= now.timestamp():
         _owe_restore(now)
         config.OVERRIDE.unlink(missing_ok=True)
-        _restore_schedule(occ, now)
-        return
+        return _restore_schedule(occ, now)
 
     pid = hyprsunset.pid()
     # An apply within a minute of a profile switch may have raced hyprsunset
@@ -107,10 +107,12 @@ def enforce():
     switched = any(dt <= now and ov["applied_at"] < dt.timestamp() + 60 for dt, _ in occ)
     drifted = ov["temperature"] is not None and hyprsunset.current_temp() != ov["temperature"]
     if switched or drifted or pid != ov.get("pid"):
-        if hyprsunset.apply(ov["temperature"]):
-            ov["applied_at"] = now.timestamp()
-            ov["pid"] = pid
-            config.write_json(config.OVERRIDE, config.versioned(ov))
+        if not hyprsunset.apply(ov["temperature"]):
+            return False
+        ov["applied_at"] = now.timestamp()
+        ov["pid"] = pid
+        config.write_json(config.OVERRIDE, config.versioned(ov))
+    return True
 
 
 def _stored(now):
