@@ -24,6 +24,7 @@ import fcntl
 from . import config, hyprsunset, lifecycle, override, profiles, status
 
 NOT_READY = "hyprsunset did not become ready"
+NOT_APPLIED = "hyprsunset didn't accept the temperature; it will be retried"
 NOT_ENABLED = "not enabled yet: run `nightlight-schedule enable` or use the bar popup"
 
 
@@ -49,7 +50,8 @@ def sync(settings):
     try:
         if hyprsunset.pid() is None and not hyprsunset.start():
             problem = problem or NOT_READY
-        override.enforce()
+        if not override.enforce() and problem != NOT_READY:
+            problem = NOT_APPLIED
     except Exception as e:
         problem = problem or str(e)
     return problem
@@ -166,13 +168,17 @@ def run(p, args):
             ok = hyprsunset.restart()
             if not ok:
                 problem = NOT_READY
-            override.enforce()
+            ok = override.enforce() and ok
         elif args.cmd == "enable":
             lifecycle.enable(profiles.resolve_settings(args))
         elif args.cmd == "sync":
             problem = sync(profiles.resolve_settings(args))
+            ok = problem != NOT_APPLIED
     except Exception as e:
         ok, problem = args.cmd in ("enable", "sync"), str(e)
+    # Nonzero with a report means the screen isn't where it was asked to be
+    if not ok:
+        problem = problem or NOT_APPLIED
 
     status.print_report(args.json, problem)
     return 0 if ok else 1

@@ -65,7 +65,8 @@ class RenderConf(unittest.TestCase):
         self.assertEqual(self.times(settings(late_after=360)), [(18, 2700), (420, None), (1098, 3400)])
 
     def test_late_skipped_when_it_would_pass_off_time(self):
-        self.assertEqual(self.times(settings(late_after=900)), [(420, None), (1098, 3400)])
+        self.assertEqual(self.times(settings(late_after=600, off_time="04:00")),
+                         [(240, None), (1098, 3400)])
 
     def test_off_time_on_sunset_leaves_the_day_off(self):
         # No night window, and no two profiles on one minute to order

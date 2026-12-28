@@ -45,13 +45,16 @@ class Manifest(unittest.TestCase):
             with self.subTest(key=widget_key):
                 self.assertEqual(WIDGET["defaults"][widget_key], config.DEFAULTS[cli_key])
 
-    def test_the_declared_range_is_one_the_backend_accepts(self):
+    def test_the_declared_range_is_exactly_what_the_backend_accepts(self):
         for widget_key, cli_key in SETTINGS.items():
             entry = SCHEMA[widget_key]
             if entry["type"] != "integer":
                 continue
             for value in (entry["min"], entry["max"], entry["defaultValue"]):
                 with self.subTest(key=widget_key, value=value):
+                    profiles.check_settings({**config.DEFAULTS, cli_key: value})
+            for value in (entry["min"] - 1, entry["max"] + 1):
+                with self.subTest(key=widget_key, value=value), self.assertRaises(ValueError):
                     profiles.check_settings({**config.DEFAULTS, cli_key: value})
 
 

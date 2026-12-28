@@ -22,12 +22,11 @@ def state_schema(state):
 
 def check_settings(settings):
     """Raise ValueError unless every schedule setting is present and in range."""
-    low, high = config.KELVIN_RANGE
-    for key in ("evening_temp", "late_temp"):
+    for key, (low, high) in (("evening_temp", config.SCHEDULE_KELVIN_RANGE),
+                             ("late_temp", config.SCHEDULE_KELVIN_RANGE),
+                             ("late_after", config.LATE_AFTER_RANGE)):
         config.check(config.is_int(settings.get(key), low, high),
-                     f"bad {key} {settings.get(key)!r}")
-    config.check(config.is_int(settings.get("late_after"), 0, 1439),
-                 f"bad late_after {settings.get('late_after')!r}")
+                     f"bad {key} {settings.get(key)!r}: expected {low} to {high}")
     config.check(config.is_hhmm(settings.get("off_time")),
                  f"bad off_time {settings.get('off_time')!r}")
     # Missing in state written before extra steps existed: that file is still
@@ -138,6 +137,8 @@ def update(settings, force=False, today=None):
     path = config.CONF
     if path.exists() and not managed():
         raise RuntimeError("hyprsunset.conf isn't managed by the plugin; enable it first")
+    # Before the location lookup, which may go to the network on every poll
+    check_settings(settings)
     if not force and not needs_update(settings, today):
         return False
     lat, lon = sun.location()

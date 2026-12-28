@@ -91,9 +91,9 @@ Edit these in the Omarchy settings panel, or on the plugin's entry in
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `eveningTemperature` | `3400` | Kelvin applied at sunset |
-| `lateTemperature` | `2700` | Kelvin applied later in the evening |
-| `lateAfterMinutes` | `180` | Minutes after sunset to switch to the late temperature; `0` disables it |
+| `eveningTemperature` | `3400` | Kelvin applied at sunset (1900–6500) |
+| `lateTemperature` | `2700` | Kelvin applied later in the evening (1900–6500) |
+| `lateAfterMinutes` | `180` | Minutes after sunset to switch to the late temperature; `0` disables it, `600` is the most |
 | `offTime` | `"07:00"` | When the filter turns off in the morning |
 | `extraSteps` | `""` | Extra steps at fixed clock times, as `HH:MM=K` separated by commas |
 | `alwaysShow` | `true` | Keep the popup control available all day; `false` shows it only after sunset, while overridden, or until set up |

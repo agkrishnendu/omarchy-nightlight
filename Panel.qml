@@ -37,6 +37,9 @@ Panel {
   // Set when the last command produced no status at all (crash, bad arguments,
   // python3 missing); the status on screen is then out of date.
   property string commandError: ""
+  // The last command returned a status but failed: hyprsunset may answer reads
+  // and still not have taken the temperature the status asks for.
+  property bool commandFailed: false
   readonly property string problem: commandError || (status && status.problem) || ""
   // A refresh asked for while a command runs (e.g. settings arriving during
   // the first sync) runs as soon as it finishes instead of being dropped.
@@ -53,7 +56,7 @@ Panel {
   // Nothing is written until the user enables the plugin from the popup;
   // before that the status reports enabled: false and the popup offers setup.
   readonly property bool enabled: status ? status.enabled !== false : true
-  readonly property bool healthy: commandError === "" && (status ? status.ok === true : true)
+  readonly property bool healthy: commandError === "" && !commandFailed && (status ? status.ok === true : true)
   // The disable button asks for a second click before restoring the config.
   property bool confirmingDisable: false
   readonly property var effective: status ? status.effective : null
@@ -61,7 +64,7 @@ Panel {
   // Otherwise: shown until set up, then in the evening, while overridden, or
   // when opened by IPC during the day.
   readonly property bool shown: setting("alwaysShow", true) !== false
-    || opened || commandError !== "" || (status !== null && (!enabled || status.night === true || override !== null))
+    || opened || commandError !== "" || commandFailed || (status !== null && (!enabled || status.night === true || override !== null))
 
   function kelvin(k) { return k === null || k === undefined ? "Off" : k + "K" }
 
@@ -71,7 +74,8 @@ Panel {
     if (!enabled) return "Not set up"
     if (status.problem && status.profiles.length === 0) return "No schedule"
     if (!status.running) return "Not running"
-    if (!healthy) return "Not responding"
+    if (status.ok !== true) return "Not responding"
+    if (commandFailed) return "Not applied"
     if (override) return "Override · until " + override.untilLabel
     if (status.next) return "Schedule · " + kelvin(status.next.temperature) + " at " + status.next.time
     return "Schedule"
@@ -81,7 +85,8 @@ Panel {
     if (commandError) return "Night light: update failed"
     if (!status) return ""
     if (!enabled) return "Night light: click to set up the sunset schedule"
-    if (!healthy) return "Night light: hyprsunset not responding"
+    if (status.ok !== true) return "Night light: hyprsunset not responding"
+    if (commandFailed) return "Night light: change not applied"
     var text = "Night light " + kelvin(effective)
     if (override) return text + " (override until " + override.untilLabel + ")"
     if (status.next) text += " · " + kelvin(status.next.temperature) + " at " + status.next.time
@@ -145,6 +150,7 @@ Panel {
       return
     }
     root.commandError = ""
+    root.commandFailed = code !== 0
     root.status = parsed
     if (root.override) root.hold = root.override.hold
     scheduleBoundary()

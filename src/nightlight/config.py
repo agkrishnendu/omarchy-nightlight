@@ -29,8 +29,12 @@ DEFAULTS = {
     "extra_steps": "",
 }
 
-# What hyprsunset accepts, and so the range every entry point validates against
+# What hyprsunset accepts: the range for overrides and extra steps
 KELVIN_RANGE = (1000, 20000)
+# The evening/late schedule settings, wherever they come from. The same limits
+# as the widget's settings form (manifest.json); test_manifest keeps them equal
+SCHEDULE_KELVIN_RANGE = (1900, 6500)
+LATE_AFTER_RANGE = (0, 600)
 
 HOME = Path.home()
 CONF = HOME / ".config/hypr/hyprsunset.conf"

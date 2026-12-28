@@ -220,6 +220,34 @@ class Failures(helpers.SandboxTest):
         with mock.patch.object(override, "enforce", side_effect=OSError("disk full")):
             self.assertEqual(self.report("sync"), (0, "disk full"))
 
+    def test_a_refused_write_is_a_failure_even_when_reads_work(self):
+        self.hyprsunset_temp = 4000
+        self.apply_fails = True
+        for argv in (("set", "2700"), ("sync",), ("resume",), ("sync",)):
+            with self.subTest(argv=argv):
+                code, out = run_cli(*argv, "--json")
+                report = json.loads(out)
+                self.assertEqual((code, report["ok"], report["problem"]),
+                                 (1, True, cli.NOT_APPLIED))
+        self.apply_fails = False
+        self.assertEqual(self.report("sync"), (0, None))
+
+    def test_a_refused_override_recovers_on_the_next_sync(self):
+        self.apply_fails = True
+        run_cli("set", "2700", "--json")
+        self.apply_fails = False
+        self.assertEqual(self.report("sync"), (0, None))
+        self.assertEqual(self.applied[-1], 2700)
+
+    def test_out_of_range_settings_are_refused_before_any_lookup(self):
+        before = config.CONF.read_text()
+        for option, value in (("--evening-temp", "1500"), ("--late-after", "601")):
+            with self.subTest(option=option), mock.patch.object(sun, "location") as location:
+                _, problem = self.report("sync", option, value)
+                self.assertIn(f"{value}: expected", problem)
+                location.assert_not_called()
+        self.assertEqual(config.CONF.read_text(), before)
+
     def test_an_action_reports_an_unexpected_error(self):
         with mock.patch.object(override, "resume", side_effect=OSError("disk full")):
             self.assertEqual(self.report("resume"), (1, "disk full"))
